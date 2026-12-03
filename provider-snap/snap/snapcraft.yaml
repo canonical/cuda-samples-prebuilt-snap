@@ -1,0 +1,96 @@
+name: cuda-runtime-libs
+summary: CUDA toolkit runtime and driver userspace for CUDA test snaps
+description: |
+  The shared CUDA libraries that prebuilt CUDA test snaps (for
+  example cuda-samples-prebuilt) consume through the
+  cuda-runtime-libs content interface:
+  - lib/     the CUDA toolkit runtime (cublas, cufft, cusolver, NPP,
+             nvrtc, curand, ...), matching the toolkit the samples
+             were compiled against
+  - driver/  the platform's pinned NVIDIA driver userspace, matching
+             the target fleet's exact kernel driver build
+  One provider serves any number of consumer snaps; install it once
+  per device. On devices where a graphics content snap already
+  provides the driver (for example Ubuntu Core Jetson with
+  nvidia-tegra-runtime), consumers use that for the driver and this
+  snap for the toolkit runtime.
+# Both placeholders are filled in by scripts/prepare-variant.sh
+# (envsubst): snapcraft requires literal text for these two keys.
+version: "${PROVIDER_VERSION}"
+base: ${SNAP_BASE}
+grade: stable
+confinement: strict
+
+parts:
+  toolkit-libs:
+    plugin: nil
+    build-packages: [patchelf]
+    override-build: |
+      set -e
+      set -a; . "$CRAFT_PROJECT_DIR/variant.env"; set +a
+      "$CRAFT_PROJECT_DIR/scripts/install-toolkit.sh"
+      export PATH="/usr/local/cuda/bin:$PATH"
+      mkdir -p "$CRAFT_PART_INSTALL/lib"
+      cp -a /usr/local/cuda/lib64/*.so* "$CRAFT_PART_INSTALL/lib/"
+      # libnvvm lives outside lib64; the libNVVM samples need it and
+      # patchelf replaced their build-time absolute RPATH to it.
+      if [ -d /usr/local/cuda/nvvm/lib64 ]; then
+        cp -a /usr/local/cuda/nvvm/lib64/*.so* "$CRAFT_PART_INSTALL/lib/"
+      fi
+      # NVIDIA ships these libraries without a RUNPATH, and libnvrtc
+      # dlopens libnvrtc-builtins (likewise nvJitLink): a dlopen from
+      # inside a library searches that library's own RUNPATH, not the
+      # executable's. Point every library at its own directory so
+      # siblings resolve with no environment anywhere.
+      for f in "$CRAFT_PART_INSTALL"/lib/*.so*; do
+        [ -L "$f" ] && continue
+        patchelf --set-rpath '$ORIGIN' "$f" 2>/dev/null \
+          || echo "patchelf skipped: $f"
+      done
+
+  driver-libs:
+    plugin: nil
+    # After toolkit-libs: the container's package state (repos, keys)
+    # is prepared during that part.
+    after: [toolkit-libs]
+    override-build: |
+      set -e
+      set -a; . "$CRAFT_PROJECT_DIR/variant.env"; set +a
+      "$CRAFT_PROJECT_DIR/scripts/install-driver.sh"
+      dest="$CRAFT_PART_INSTALL/usr/lib/host-gpu"
+      mkdir -p "$dest"
+      found=""
+      for d in /usr/lib/*/nvidia /usr/lib/*/tegra /usr/lib/*/tegra-egl; do
+        if [ -d "$d" ]; then
+          mkdir -p "$dest/$(basename "$d")"
+          cp -a "$d"/. "$dest/$(basename "$d")/"
+          found=1
+        fi
+      done
+      # x86 hosts keep libcuda directly in the multiarch directory.
+      for f in /usr/lib/*/libcuda.so* /usr/lib/*/libnvidia-*.so*; do
+        [ -e "$f" ] && cp -a "$f" "$dest/" && found=1
+      done
+      if [ -z "$found" ]; then
+        echo "No NVIDIA driver userspace found to bundle" >&2
+        exit 1
+      fi
+      # A driver bundle without libcuda cannot serve consumers; fail
+      # the build loudly instead of shipping a broken provider.
+      if ! find "$dest" -name 'libcuda.so*' | grep -q .; then
+        echo "Driver stage bundled no libcuda.so" >&2
+        exit 1
+      fi
+    organize:
+      usr/lib/host-gpu: driver
+
+slots:
+  cuda-runtime-libs:
+    interface: content
+    content: cuda-runtime-libs
+    # One read entry on purpose: with several entries snapd mounted
+    # only the first one's contents at the consumer target (observed
+    # on core22 and core24). Exposing the snap root gives consumers
+    # cuda-runtime/lib and cuda-runtime/driver as designed.
+    read:
+      - $SNAP

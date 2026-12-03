@@ -1,0 +1,185 @@
+name: cuda-samples-prebuilt
+summary: Prebuilt NVIDIA cuda-samples for Checkbox GPU testing
+description: |
+  A prebuilt cuda-samples tree that matches THIS device's CUDA
+  version. Build this snap ON the target platform family (Jetson,
+  GB300, x86 PC with an NVIDIA GPU) - the build uses the host CUDA
+  toolchain and driver, so one recipe works on every platform.
+
+  The Checkbox base-provider CUDA suite finds the tree automatically
+  at /snap/<name>/current/cuda-samples. Two ways to execute the
+  samples are provided:
+  - the `run` app (works today with unchanged checkbox snaps):
+    cuda-samples-prebuilt.run <samples-category> <sample>
+  - the `samples-tree` content slot (for strictly confined consumers
+    that plug it and execute the binaries directly).
+adopt-info: samples
+# ${SNAP_BASE} is filled in by scripts/prepare-variant.sh (envsubst):
+# the base must be literal text for snapcraft, and must match the
+# target's Ubuntu era. Everything else configurable comes from
+# variant.env at build time.
+base: ${SNAP_BASE}
+grade: stable
+confinement: strict
+
+parts:
+  samples:
+    plugin: nil
+    build-packages:
+      - git
+      - cmake
+      - build-essential
+    override-pull: |
+      set -e
+      # Platform values come from variant.env (written by
+      # prepare-variant.sh). Without it - a destructive build run
+      # straight from the repo - everything auto-detects from the
+      # host driver.
+      if [ -f "$CRAFT_PROJECT_DIR/variant.env" ]; then
+        set -a; . "$CRAFT_PROJECT_DIR/variant.env"; set +a
+      fi
+      cuda="${CUDA_VERSION:-}"
+      if [ -z "$cuda" ]; then
+        cuda=$(nvidia-smi 2>/dev/null \
+          | sed -n 's/.*CUDA Version: *\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' \
+          | head -1)
+      fi
+      if [ -z "$cuda" ]; then
+        echo "Cannot detect the CUDA version (no nvidia-smi)." >&2
+        echo "Set CUDA_VERSION (and CUDA_SAMPLES_TAG, CUDA_ARCHS)" >&2
+        exit 1
+      fi
+      tag="${CUDA_SAMPLES_TAG:-}"
+      if [ -z "$tag" ]; then
+        # Newest cuda-samples tag that is not newer than the CUDA
+        # version - the same rule the checkbox suite enforces.
+        tag=$(git ls-remote --tags --refs \
+            https://github.com/NVIDIA/cuda-samples.git \
+          | sed -n 's#.*refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\)[a-z]*$#\1#p' \
+          | sort -u -V \
+          | awk -v c="$cuda" 'BEGIN { split(c, a, ".") }
+              { t = $0; sub(/^v/, "", t); split(t, b, ".")
+                if (b[1] < a[1] || (b[1] == a[1] && b[2] <= a[2])) last = $0 }
+              END { print last }')
+      fi
+      if [ -z "$tag" ]; then
+        echo "No cuda-samples tag matches CUDA $cuda" >&2
+        exit 1
+      fi
+      echo "CUDA $cuda -> cuda-samples $tag"
+      git clone --depth 1 -b "$tag" \
+        https://github.com/NVIDIA/cuda-samples.git .
+      craftctl set version="${tag#v}-cuda${cuda}"
+    override-build: |
+      set -e
+      if [ -f "$CRAFT_PROJECT_DIR/variant.env" ]; then
+        set -a; . "$CRAFT_PROJECT_DIR/variant.env"; set +a
+        "$CRAFT_PROJECT_DIR/scripts/install-toolkit.sh"
+      fi
+      export PATH="/usr/local/cuda/bin:$PATH"
+      if [ -f CMakeLists.txt ]; then
+        # cmake era (>= v13.0)
+        cmake -B build -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS:-native}" .
+        make -C build -k -j"$(nproc)" || true
+      else
+        # Makefile era (<= v12.5); empty SMS = the Makefile's defaults
+        make -k -j"$(nproc)" ${CUDA_ARCHS:+SMS="$CUDA_ARCHS"} || true
+      fi
+      mkdir -p "$CRAFT_PART_INSTALL/cuda-samples"
+      cp -a Samples Common "$CRAFT_PART_INSTALL/cuda-samples/"
+      if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
+      if [ -d build ]; then
+        cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
+      fi
+      # The make-era build copies every binary into bin/ a second
+      # time; ship each file once. Keep a bin/ file only when it
+      # exists nowhere else (helper .so libraries some samples load).
+      tree="$CRAFT_PART_INSTALL/cuda-samples"
+      if [ -d "$tree/bin" ]; then
+        find "$tree/bin" -type f | while read -r f; do
+          name=$(basename "$f")
+          if find "$tree/Samples" "$tree/build" -name "$name" -type f \
+               2>/dev/null | grep -q .; then
+            rm -f "$f"
+          fi
+        done
+        find "$tree/bin" -type d -empty -delete
+      fi
+      # Build intermediates are dead weight in the shipped tree.
+      find "$tree" \( -name '*.o' -o -name '*.o.d' -o -name '*.d' \) \
+        -type f -delete
+
+  runner:
+    plugin: dump
+    source: snap-local
+    organize:
+      '*.sh': bin/
+
+  runpath:
+    # Give every sample binary a RUNPATH so it resolves the CUDA
+    # toolkit runtime with no LD_LIBRARY_PATH anywhere - run app,
+    # checkbox job, or a user's plain shell all behave the same.
+    # Search order per binary:
+    #   1. $ORIGIN-relative path to $SNAP/cuda-runtime/lib - the
+    #      cuda-runtime-libs content mount, used inside the snap
+    #   2. /snap/cuda-runtime-libs/current/lib - the provider's own
+    #      path, used when the tree is executed from outside the
+    #      snap's namespace (checkbox on Ubuntu Core)
+    #   3. (loader default) the host's own libraries, e.g. an apt
+    #      installed toolkit on a classic image
+    # Driver libraries (libcuda) are deliberately NOT on the
+    # RUNPATH: they must keep coming from a source that matches the
+    # kernel driver (host ldconfig, graphics content snap, or the
+    # provider's driver/ dir via the run app's wrapper).
+    plugin: nil
+    after: [samples, runner]
+    build-packages: [patchelf]
+    override-prime: |
+      craftctl default
+      mkdir -p "$CRAFT_PRIME/cuda-runtime"
+      find "$CRAFT_PRIME/cuda-samples" -type f -perm -100 \
+        | while read -r bin; do
+        magic=$(head -c 4 "$bin" | od -An -tx1 | tr -dc '0-9a-f')
+        [ "$magic" = "7f454c46" ] || continue
+        rel=$(realpath --relative-to="$(dirname "$bin")" \
+          "$CRAFT_PRIME/cuda-runtime")
+        patchelf --set-rpath \
+          "\$ORIGIN/$rel/lib:/snap/cuda-runtime-libs/current/lib" \
+          "$bin" || echo "patchelf skipped: $bin" >&2
+      done
+
+apps:
+  run:
+    command: bin/run.sh
+    command-chain: [bin/setup-libs.sh]
+    plugs:
+      - opengl
+      - hardware-observe
+      - graphics-core22
+      - shm-memmap
+      # Driver 595-era libcuda (e.g. GB300) listens on a local unix
+      # socket during CUDA init; without network-bind that listen()
+      # fails and init aborts with cudaErrorOperatingSystem (304).
+      - network-bind
+      - network
+
+slots:
+  samples-tree:
+    interface: content
+    content: cuda-samples-tree
+    read: [$SNAP/cuda-samples]
+
+plugs:
+  cuda-runtime:
+    interface: content
+    content: cuda-runtime-libs
+    target: $SNAP/cuda-runtime
+    # No default-provider on purpose: snapcraft would try to install
+    # it from the store into the build container (it is not in the
+    # store), and installs here are --dangerous + manual connect.
+  graphics-core22:
+    interface: content
+    target: $SNAP/graphics
+  shm-memmap:
+    interface: system-files
+    write: [/dev/shm/memmap_ipc_shm]

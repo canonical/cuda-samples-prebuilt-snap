@@ -1,0 +1,51 @@
+#!/bin/bash
+# Generate the two snapcraft projects for one platform config.
+# Usage: scripts/prepare-variant.sh configs/<name>.env
+# Output: build/<name>/       the cuda-samples-prebuilt project
+#         build/<name>-libs/  the cuda-runtime-libs provider project
+#
+# The recipes read everything from variant.env (the copied config)
+# and the committed install scripts at build time; only the two
+# values snapcraft requires as literal text - base: and the provider
+# version: - are substituted here with envsubst.
+set -eu
+CONFIG="$1"
+# shellcheck disable=SC1090
+. "$CONFIG"
+NAME=$(basename "$CONFIG" .env)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+# Provider version tag from the FIRST driver package's pin
+# (DRIVER_PKG may be a space-separated list); snap versions are
+# capped at 32 characters.
+FIRST_PKG=${DRIVER_PKG%% *}
+DRIVER_VER=${FIRST_PKG#*=}
+if [ "$DRIVER_VER" = "$FIRST_PKG" ]; then DRIVER_VER="unpinned"; fi
+PROVIDER_VERSION=$(printf '%s-%s' "$CUDA_VERSION" "$DRIVER_VER" | cut -c1-32)
+export SNAP_BASE PROVIDER_VERSION
+
+generate() {
+  out="$1"
+  template="$2"
+  rm -rf "$out"
+  mkdir -p "$out/snap" "$out/scripts"
+  envsubst '${SNAP_BASE} ${PROVIDER_VERSION}' \
+    < "$template" > "$out/snap/snapcraft.yaml"
+  if grep -qE '\$\{(SNAP_BASE|PROVIDER_VERSION)\}' "$out/snap/snapcraft.yaml"; then
+    echo "unsubstituted placeholder left in $out/snap/snapcraft.yaml" >&2
+    exit 1
+  fi
+  cp "$CONFIG" "$out/variant.env"
+  cp "$ROOT"/scripts/install-*.sh "$out/scripts/"
+  chmod +x "$out"/scripts/*.sh
+}
+
+SAMPLES_OUT="$ROOT/build/$NAME"
+generate "$SAMPLES_OUT" "$ROOT/snap/snapcraft.yaml"
+cp -a "$ROOT/snap-local" "$SAMPLES_OUT/"
+chmod +x "$SAMPLES_OUT"/snap-local/*.sh
+
+LIBS_OUT="$ROOT/build/$NAME-libs"
+generate "$LIBS_OUT" "$ROOT/provider-snap/snap/snapcraft.yaml"
+
+echo "Variants ready: $SAMPLES_OUT and $LIBS_OUT"
