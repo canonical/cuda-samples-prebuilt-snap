@@ -32,6 +32,8 @@ sbx=$(mktemp -d "${SNAP_USER_COMMON:-/tmp}/cuda-sample-XXXXXX")
 trap 'rm -rf "$sbx"' EXIT INT TERM
 mkdir -p "$sbx/Samples/$cat"
 cp -a "$root/Samples/$cat/$name" "$sbx/Samples/$cat/"
+# Samples find shared input files by climbing to <tree>/Common/data.
+ln -s "$root/Common" "$sbx/Common"
 bind=$(dirname "$bin")
 if [ "$bind" != "$root/Samples/$cat/$name" ]; then
     # An out-of-source cmake build keeps runtime sidecars (kernel
