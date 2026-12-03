@@ -123,6 +123,16 @@ parts:
             cp -a "/usr/local/cuda/include/$inc" "$(dirname "$h")/"
         done
       done
+      # A sample that has the build machine's compiler path compiled
+      # in runs nvcc at run time (e.g. tileMatmulAutotuner). It cannot
+      # work from this runtime-only snap: leave the binary out, so
+      # consumers see it as "not built" instead of a failure.
+      find "$tree" -type f -perm -100 | while read -r f; do
+        if grep -q -a '/usr/local/cuda/bin/nvcc' "$f"; then
+          echo "not shipped (needs the CUDA toolkit at run time): $f"
+          rm -f "$f"
+        fi
+      done
       # Build intermediates are dead weight in the shipped tree.
       find "$tree" \( -name '*.o' -o -name '*.o.d' -o -name '*.d' \) \
         -type f -delete
