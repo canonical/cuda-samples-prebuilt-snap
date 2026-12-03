@@ -122,15 +122,22 @@ parts:
     # Search order per binary:
     #   1. $ORIGIN-relative path to $SNAP/cuda-runtime/lib - the
     #      cuda-runtime-libs content mount, used inside the snap
-    #   2. /snap/cuda-runtime-libs/current/lib - the provider's own
+    #   2. $ORIGIN-relative path to $SNAP/cuda-runtime/driver - the
+    #      companion's pinned driver userspace, same content mount
+    #   3. /snap/cuda-runtime-libs/current/lib - the provider's own
     #      path, used when the tree is executed from outside the
     #      snap's namespace (checkbox on Ubuntu Core)
-    #   3. (loader default) the host's own libraries, e.g. an apt
+    #   4. /snap/cuda-runtime-libs/current/driver - the pinned
+    #      driver by the provider's own path, for the same case
+    #   5. (loader default) the host's own libraries, e.g. an apt
     #      installed toolkit on a classic image
-    # Driver libraries (libcuda) are deliberately NOT on the
-    # RUNPATH: they must keep coming from a source that matches the
-    # kernel driver (host ldconfig, graphics content snap, or the
-    # provider's driver/ dir via the run app's wrapper).
+    # The driver dirs ARE on the RUNPATH on purpose: the companion
+    # bundles the exact userspace of the fleet's kernel driver (the
+    # pairing rule; the daily pin check keeps it true), so wherever
+    # the companion is installed its copy is the right one, for any
+    # user with no LD_LIBRARY_PATH anywhere. Without the companion
+    # the dirs do not exist and the loader falls through to the
+    # host's libraries unchanged.
     plugin: nil
     after: [samples, runner]
     build-packages: [patchelf]
@@ -144,7 +151,7 @@ parts:
         rel=$(realpath --relative-to="$(dirname "$bin")" \
           "$CRAFT_PRIME/cuda-runtime")
         patchelf --set-rpath \
-          "\$ORIGIN/$rel/lib:/snap/cuda-runtime-libs/current/lib" \
+          "\$ORIGIN/$rel/lib:\$ORIGIN/$rel/driver:/snap/cuda-runtime-libs/current/lib:/snap/cuda-runtime-libs/current/driver" \
           "$bin" || echo "patchelf skipped: $bin" >&2
       done
 
