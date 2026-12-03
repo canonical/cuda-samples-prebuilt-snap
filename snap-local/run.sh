@@ -15,10 +15,13 @@ cat="$1"
 name="$2"
 shift 2
 root="$SNAP/cuda-samples"
+# cuda-samples >= v13.4 keeps the samples in cpp/, not Samples/.
+sub=Samples
+[ -d "$root/Samples" ] || sub=cpp
 bin=""
-for c in "$root/Samples/$cat/$name/$name" \
+for c in "$root/$sub/$cat/$name/$name" \
          "$root/bin/$(uname -m)/linux/release/$name" \
-         "$root/build/Samples/$cat/$name/$name"; do
+         "$root/build/$sub/$cat/$name/$name"; do
     if [ -f "$c" ] && [ -x "$c" ]; then
         bin="$c"
         break
@@ -30,12 +33,12 @@ if [ -z "$bin" ]; then
 fi
 sbx=$(mktemp -d "${SNAP_USER_COMMON:-/tmp}/cuda-sample-XXXXXX")
 trap 'rm -rf "$sbx"' EXIT INT TERM
-mkdir -p "$sbx/Samples/$cat"
-cp -a "$root/Samples/$cat/$name" "$sbx/Samples/$cat/"
+mkdir -p "$sbx/$sub/$cat"
+cp -a "$root/$sub/$cat/$name" "$sbx/$sub/$cat/"
 # Samples find shared input files by climbing to <tree>/Common/data.
 ln -s "$root/Common" "$sbx/Common"
 bind=$(dirname "$bin")
-if [ "$bind" != "$root/Samples/$cat/$name" ]; then
+if [ "$bind" != "$root/$sub/$cat/$name" ]; then
     # An out-of-source cmake build keeps runtime sidecars (kernel
     # .fatbin/.ptx files, nvrtc headers) beside the binary, and
     # sdkFindFilePath looks for them relative to the working
@@ -43,9 +46,9 @@ if [ "$bind" != "$root/Samples/$cat/$name" ]; then
     for f in "$bind"/*; do
         base=$(basename "$f")
         [ "$base" = "CMakeFiles" ] && continue
-        [ -e "$sbx/Samples/$cat/$name/$base" ] && continue
-        cp -a "$f" "$sbx/Samples/$cat/$name/"
+        [ -e "$sbx/$sub/$cat/$name/$base" ] && continue
+        cp -a "$f" "$sbx/$sub/$cat/$name/"
     done
 fi
-cd "$sbx/Samples/$cat/$name"
+cd "$sbx/$sub/$cat/$name"
 "$bin" "$@"

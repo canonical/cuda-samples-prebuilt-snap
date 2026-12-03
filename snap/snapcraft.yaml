@@ -90,7 +90,10 @@ parts:
         make -k -j"$(nproc)" ${CUDA_ARCHS:+SMS="$CUDA_ARCHS"} || true
       fi
       mkdir -p "$CRAFT_PART_INSTALL/cuda-samples"
-      cp -a Samples Common "$CRAFT_PART_INSTALL/cuda-samples/"
+      # cuda-samples >= v13.4 keeps the samples in cpp/.
+      sub=Samples
+      [ -d Samples ] || sub=cpp
+      cp -a "$sub" Common "$CRAFT_PART_INSTALL/cuda-samples/"
       if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
       if [ -d build ]; then
         cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
@@ -102,7 +105,7 @@ parts:
       if [ -d "$tree/bin" ]; then
         find "$tree/bin" -type f | while read -r f; do
           name=$(basename "$f")
-          if find "$tree/Samples" "$tree/build" -name "$name" -type f \
+          if find "$tree/$sub" "$tree/build" -name "$name" -type f \
                2>/dev/null | grep -q .; then
             rm -f "$f"
           fi
