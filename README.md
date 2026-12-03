@@ -51,3 +51,12 @@ pairing in the artifact name without opening the file.
 `snapcraft --destructive-mode` on a matching host (then the pinned
 values are simply confirmed against the host). See `SNAP-README.md`
 for the on-device path.
+
+## License
+
+The recipe, scripts and docs in this repository are BSD-3-Clause
+(see `LICENSE`), the same license NVIDIA uses for the cuda-samples
+source this recipe builds. A built snap additionally bundles the CUDA
+toolkit runtime and the platform's NVIDIA driver userspace, which stay
+under NVIDIA's own licenses: built snaps are for internal testing only
+and are not redistributed from this repository.
