@@ -41,10 +41,13 @@ parts:
       # dlopens libnvrtc-builtins (likewise nvJitLink): a dlopen from
       # inside a library searches that library's own RUNPATH, not the
       # executable's. Point every library at its own directory so
-      # siblings resolve with no environment anywhere.
+      # siblings resolve with no environment anywhere, and at the
+      # sibling driver/ directory: libcudart, libcublas and friends
+      # load libcuda themselves, and without this they report
+      # cudaErrorInsufficientDriver (35) when run outside the wrapper.
       for f in "$CRAFT_PART_INSTALL"/lib/*.so*; do
         [ -L "$f" ] && continue
-        patchelf --set-rpath '$ORIGIN' "$f" 2>/dev/null \
+        patchelf --set-rpath '$ORIGIN:$ORIGIN/../driver' "$f" 2>/dev/null \
           || echo "patchelf skipped: $f"
       done
 
@@ -81,6 +84,15 @@ parts:
         echo "Driver stage bundled no libcuda.so" >&2
         exit 1
       fi
+      # libcuda loads its siblings itself (libnvidia-ptxjitcompiler,
+      # libnvidia-nvvm) and ships with no RUNPATH: on a host they come
+      # from the loader cache, in this snap they need $ORIGIN or the
+      # JIT samples fail with CUDA_ERROR_JIT_COMPILER_NOT_FOUND. Only
+      # the dynamic section changes; the code is the pinned build.
+      find "$dest" -type f -name '*.so*' | while read -r f; do
+        patchelf --add-rpath '$ORIGIN' "$f" 2>/dev/null \
+          || echo "patchelf skipped: $f"
+      done
     organize:
       usr/lib/host-gpu: driver
 
