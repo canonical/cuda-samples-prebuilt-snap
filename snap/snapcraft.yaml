@@ -116,9 +116,11 @@ parts:
       '*.sh': bin/
 
   runpath:
-    # Give every sample binary a RUNPATH so it resolves the CUDA
-    # toolkit runtime with no LD_LIBRARY_PATH anywhere - run app,
-    # checkbox job, or a user's plain shell all behave the same.
+    # Give every sample binary (our own build) a RUNPATH to the CUDA
+    # toolkit runtime for its direct dependencies. The supported way
+    # to run a sample is the run app: the NVIDIA libraries are shipped
+    # unmodified, and the app's wrapper puts their directories on
+    # LD_LIBRARY_PATH for the loads they do themselves.
     # Search order per binary:
     #   1. $ORIGIN-relative path to $SNAP/cuda-runtime/lib - the
     #      cuda-runtime-libs content mount, used inside the snap
