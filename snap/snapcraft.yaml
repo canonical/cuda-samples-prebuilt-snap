@@ -111,14 +111,15 @@ parts:
       fi
       # The nvrtc samples compile at run time against the toolkit
       # headers their build stages beside them. Since CUDA 12.6
-      # cooperative_groups.h includes <nv/target>, which the older
-      # sample builds do not stage: complete the set.
-      if [ -d /usr/local/cuda/include/nv ]; then
-        find "$tree" -name cooperative_groups.h -type f | while read -r h; do
-          [ -e "$(dirname "$h")/nv" ] || \
-            cp -a /usr/local/cuda/include/nv "$(dirname "$h")/"
+      # cooperative_groups.h includes <nv/target> and <cuda/std/...>,
+      # which the older sample builds do not stage: complete the set.
+      find "$tree" -name cooperative_groups.h -type f | while read -r h; do
+        for inc in nv cuda; do
+          [ -d "/usr/local/cuda/include/$inc" ] || continue
+          [ -e "$(dirname "$h")/$inc" ] || \
+            cp -a "/usr/local/cuda/include/$inc" "$(dirname "$h")/"
         done
-      fi
+      done
       # Build intermediates are dead weight in the shipped tree.
       find "$tree" \( -name '*.o' -o -name '*.o.d' -o -name '*.d' \) \
         -type f -delete
