@@ -17,11 +17,12 @@ jetson)
     apt-get update -qq
     apt-get install -y -qq "$TOOLKIT_PKG"
     ;;
-sbsa)
+sbsa|x86)
+    if [ "$TOOLKIT_SETUP" = sbsa ]; then arch=sbsa; else arch=x86_64; fi
     apt-get update -qq
     apt-get install -y -qq wget ca-certificates
     cd /tmp
-    wget -q "https://developer.download.nvidia.com/compute/cuda/repos/$TOOLKIT_REPO_RELEASE/sbsa/cuda-keyring_1.1-1_all.deb"
+    wget -q "https://developer.download.nvidia.com/compute/cuda/repos/$TOOLKIT_REPO_RELEASE/$arch/cuda-keyring_1.1-1_all.deb"
     dpkg -i cuda-keyring_1.1-1_all.deb
     cd - >/dev/null
     apt-get update -qq

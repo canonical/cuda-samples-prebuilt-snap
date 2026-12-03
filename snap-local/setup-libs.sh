@@ -20,6 +20,7 @@ libs=""
 for d in "$SNAP"/graphics/usr/lib/*/nvidia "$SNAP"/graphics/usr/lib/* \
          "$SNAP"/gpu/usr/lib/*/nvidia "$SNAP"/gpu/usr/lib/* \
          "$SNAP"/cuda-runtime/driver "$SNAP"/cuda-runtime/driver/* \
+         /snap/*/components/mnt/nvidia-*-user/*/usr/lib/*-linux-gnu \
          /var/lib/snapd/lib/gl; do
     [ -d "$d" ] && libs="${libs:+$libs:}$d"
 done
