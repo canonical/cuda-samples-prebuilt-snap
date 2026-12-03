@@ -24,7 +24,6 @@ confinement: strict
 parts:
   toolkit-libs:
     plugin: nil
-    build-packages: [patchelf]
     override-build: |
       set -e
       set -a; . "$CRAFT_PROJECT_DIR/variant.env"; set +a
@@ -32,24 +31,14 @@ parts:
       export PATH="/usr/local/cuda/bin:$PATH"
       mkdir -p "$CRAFT_PART_INSTALL/lib"
       cp -a /usr/local/cuda/lib64/*.so* "$CRAFT_PART_INSTALL/lib/"
-      # libnvvm lives outside lib64; the libNVVM samples need it and
-      # patchelf replaced their build-time absolute RPATH to it.
+      # libnvvm lives outside lib64; the libNVVM samples need it.
       if [ -d /usr/local/cuda/nvvm/lib64 ]; then
         cp -a /usr/local/cuda/nvvm/lib64/*.so* "$CRAFT_PART_INSTALL/lib/"
       fi
-      # NVIDIA ships these libraries without a RUNPATH, and libnvrtc
-      # dlopens libnvrtc-builtins (likewise nvJitLink): a dlopen from
-      # inside a library searches that library's own RUNPATH, not the
-      # executable's. Point every library at its own directory so
-      # siblings resolve with no environment anywhere, and at the
-      # sibling driver/ directory: libcudart, libcublas and friends
-      # load libcuda themselves, and without this they report
-      # cudaErrorInsufficientDriver (35) when run outside the wrapper.
-      for f in "$CRAFT_PART_INSTALL"/lib/*.so*; do
-        [ -L "$f" ] && continue
-        patchelf --set-rpath '$ORIGIN:$ORIGIN/../driver' "$f" 2>/dev/null \
-          || echo "patchelf skipped: $f"
-      done
+      # The NVIDIA libraries are shipped byte-for-byte as NVIDIA
+      # built them (their licences forbid modified binaries). They
+      # carry no RUNPATH, so a consumer must put lib/ and driver/ on
+      # LD_LIBRARY_PATH; the cuda-samples-prebuilt run app does that.
 
   driver-libs:
     plugin: nil
@@ -84,15 +73,6 @@ parts:
         echo "Driver stage bundled no libcuda.so" >&2
         exit 1
       fi
-      # libcuda loads its siblings itself (libnvidia-ptxjitcompiler,
-      # libnvidia-nvvm) and ships with no RUNPATH: on a host they come
-      # from the loader cache, in this snap they need $ORIGIN or the
-      # JIT samples fail with CUDA_ERROR_JIT_COMPILER_NOT_FOUND. Only
-      # the dynamic section changes; the code is the pinned build.
-      find "$dest" -type f -name '*.so*' | while read -r f; do
-        patchelf --add-rpath '$ORIGIN' "$f" 2>/dev/null \
-          || echo "patchelf skipped: $f"
-      done
     organize:
       usr/lib/host-gpu: driver
 
