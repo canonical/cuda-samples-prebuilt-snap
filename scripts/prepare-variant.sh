@@ -21,6 +21,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FIRST_PKG=${DRIVER_PKG%% *}
 DRIVER_VER=${FIRST_PKG#*=}
 if [ "$DRIVER_VER" = "$FIRST_PKG" ]; then DRIVER_VER="unpinned"; fi
+if [ "${DRIVER_METHOD:-}" = tar-extract ]; then
+  DRIVER_VER=$(basename "$FIRST_PKG" .tgz); DRIVER_VER=${DRIVER_VER##*-}
+fi
 PROVIDER_VERSION=$(printf '%s-%s' "$CUDA_VERSION" "$DRIVER_VER" | cut -c1-32)
 export SNAP_BASE PROVIDER_VERSION
 
@@ -47,5 +50,8 @@ chmod +x "$SAMPLES_OUT"/snap-local/*.sh
 
 LIBS_OUT="$ROOT/build/$NAME-libs"
 generate "$LIBS_OUT" "$ROOT/provider-snap/snap/snapcraft.yaml"
+if [ "${DRIVER_METHOD:-}" = tar-extract ]; then
+  cp "$ROOT/vendor/$DRIVER_PKG" "$LIBS_OUT/"
+fi
 
 echo "Variants ready: $SAMPLES_OUT and $LIBS_OUT"
