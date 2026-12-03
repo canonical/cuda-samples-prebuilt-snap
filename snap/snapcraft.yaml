@@ -29,6 +29,10 @@ parts:
       - git
       - cmake
       - build-essential
+    # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
+    # libgomp, which the base snap does not carry.
+    stage-packages:
+      - libgomp1
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -158,7 +162,7 @@ apps:
       - opengl
       - hardware-observe
       - graphics-core22
-      - shm-memmap
+      - private-shm
       # Driver 595-era libcuda (e.g. GB300) listens on a local unix
       # socket during CUDA init; without network-bind that listen()
       # fails and init aborts with cudaErrorOperatingSystem (304).
@@ -182,6 +186,9 @@ plugs:
   graphics-core22:
     interface: content
     target: $SNAP/graphics
-  shm-memmap:
-    interface: system-files
-    write: [/dev/shm/memmap_ipc_shm]
+  # The IPC samples create POSIX shared memory under names that end
+  # in their process ID; a private /dev/shm allows any name and
+  # needs no manual connection.
+  private-shm:
+    interface: shared-memory
+    private: true

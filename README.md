@@ -52,6 +52,36 @@ pairing in the artifact name without opening the file.
 values are simply confirmed against the host). See `SNAP-README.md`
 for the on-device path.
 
+## Install and run a sample
+
+Install the two snaps of one build and connect them (the snaps are
+not in the store, so the installs are `--dangerous` and the
+connections are manual):
+
+```
+sudo snap install --dangerous ./cuda-runtime-libs_*.snap
+sudo snap install --dangerous ./cuda-samples-prebuilt_*.snap
+sudo snap connect cuda-samples-prebuilt:cuda-runtime cuda-runtime-libs:cuda-runtime-libs
+sudo snap connect cuda-samples-prebuilt:hardware-observe
+```
+
+Run a sample as a normal user, with no environment setup:
+
+```
+cuda-samples-prebuilt.run 1_Utilities deviceQuery
+```
+
+The form is `cuda-samples-prebuilt.run <category> <sample> [args]`,
+with the category and sample names of the cuda-samples tree. This app
+is the supported way to run a sample: the NVIDIA libraries are shipped
+unmodified, and only the app puts them on the library path. Checkbox
+runs the samples through the same app.
+
+No root is needed when the user's session can open the GPU device
+nodes. That is a property of the device image, not of the snap: the
+user needs a seat0 session (for example autologin) and the NVIDIA
+device nodes need the `uaccess` udev tag.
+
 ## License
 
 The recipe, scripts and docs in this repository are BSD-3-Clause
