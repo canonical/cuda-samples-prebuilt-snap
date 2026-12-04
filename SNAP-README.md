@@ -8,25 +8,23 @@ plain classic tree.
 
 ## Why build it yourself
 
-The sample binaries depend on your GPU architecture and CUDA version,
-so one published snap cannot serve every device. You build the snap
-on your own platform; the build reads your CUDA version from
-`nvidia-smi`, picks the matching cuda-samples release, and compiles
-for your GPU.
+The sample binaries depend on your GPU architecture and CUDA version.
+Choose a file under `configs/` for your target platform. It selects
+the Ubuntu base, CUDA toolkit, samples tag, GPU architectures, and
+driver packages. The driver packages must match the source and exact
+version of the target's kernel driver.
 
-## Build (main path: on the target platform)
+## Build both snaps
 
-On the device (or an identical one) running Ubuntu classic, with the
-CUDA toolkit and driver installed:
+Use Snapcraft with LXD on a machine with the target CPU architecture.
+The builder can run without a GPU. For example, to build the GB300
+variant on arm64, run these commands from the repository root:
 
 ```bash
-sudo snap install snapcraft --classic
-# The snap base must match your device's Ubuntu era, because a
-# destructive build compiles against the host libraries:
-#   22.04-era device (e.g. Jetson L4T r36): keep base: core22
-#   24.04-era device (e.g. GB300):         switch to core24 first:
-#     sed -i 's/^base: core22/base: core24/' snap/snapcraft.yaml
-snapcraft --destructive-mode
+variant=gb300-2404-cuda13.2-samples13.2
+bash scripts/prepare-variant.sh "configs/$variant.env"
+(cd "build/$variant" && snapcraft --use-lxd)
+(cd "build/$variant-libs" && snapcraft --use-lxd)
 ```
 
 (The graphics content plug is only used on Ubuntu Core, where a
@@ -38,19 +36,14 @@ era uses `gpu-2404` with target `$SNAP/gpu` - for a core24 build
 aimed at an Ubuntu Core 24 device, rename the plug accordingly. The
 snap's library setup script already understands both conventions.)
 
-When installing on an Ubuntu Core device, the builder's era must
-match the Core series too (UC22 needs a core22 snap from a 22.04
-builder; UC24 needs core24 from a 24.04 builder).
+The samples snap is written to `build/<variant>/`. Its version records
+the cuda-samples release and CUDA toolkit version. The companion
+`cuda-runtime-libs` snap is written to `build/<variant>-libs/`.
 
-The result is `cuda-samples-prebuilt_<tag>-cuda<version>_<arch>.snap`.
-The version string records both the cuda-samples release and the CUDA
-version it was built for.
-
-Container (LXD) build: there is no GPU driver inside the container,
-so auto-detection cannot work. Set the three values in
-`build-environment` in snapcraft.yaml (for example
-`CUDA_VERSION: "12.6"`, `CUDA_SAMPLES_TAG: "v12.5"`,
-`CUDA_ARCHS: "87"`), then run `snapcraft`.
+To build directly on an Ubuntu classic machine instead, use
+`snapcraft --destructive-mode` in each generated directory. Match the
+builder's Ubuntu release to the configured snap base (22.04 for
+`core22`, 24.04 for `core24`).
 
 ## Install
 
