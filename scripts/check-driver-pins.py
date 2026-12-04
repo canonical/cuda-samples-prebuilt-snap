@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 SERIES = {"core22": "jammy", "core24": "noble", "core26": "resolute"}
@@ -72,8 +73,8 @@ def newest_l4t_version(pkg, release):
         )
         try:
             text = fetch(url)
-        except Exception:
-            continue
+        except (OSError, HTTPException, UnicodeError) as exc:
+            sys.exit(f"Cannot read Jetson package index {url}: {exc}")
         cur = None
         for line in text.splitlines():
             if line.startswith("Package: "):
