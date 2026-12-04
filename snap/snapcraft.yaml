@@ -29,6 +29,10 @@ parts:
       - git
       - cmake
       - build-essential
+    # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
+    # libgomp, which the base snap does not carry.
+    stage-packages:
+      - libgomp1
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -86,7 +90,10 @@ parts:
         make -k -j"$(nproc)" ${CUDA_ARCHS:+SMS="$CUDA_ARCHS"} || true
       fi
       mkdir -p "$CRAFT_PART_INSTALL/cuda-samples"
-      cp -a Samples Common "$CRAFT_PART_INSTALL/cuda-samples/"
+      # cuda-samples >= v13.4 keeps the samples in cpp/.
+      sub=Samples
+      [ -d Samples ] || sub=cpp
+      cp -a "$sub" Common "$CRAFT_PART_INSTALL/cuda-samples/"
       if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
       if [ -d build ]; then
         cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
@@ -98,13 +105,34 @@ parts:
       if [ -d "$tree/bin" ]; then
         find "$tree/bin" -type f | while read -r f; do
           name=$(basename "$f")
-          if find "$tree/Samples" "$tree/build" -name "$name" -type f \
+          if find "$tree/$sub" "$tree/build" -name "$name" -type f \
                2>/dev/null | grep -q .; then
             rm -f "$f"
           fi
         done
         find "$tree/bin" -type d -empty -delete
       fi
+      # The nvrtc samples compile at run time against the toolkit
+      # headers their build stages beside them. Since CUDA 12.6
+      # cooperative_groups.h includes <nv/target> and <cuda/std/...>,
+      # which the older sample builds do not stage: complete the set.
+      find "$tree" -name cooperative_groups.h -type f | while read -r h; do
+        for inc in nv cuda; do
+          [ -d "/usr/local/cuda/include/$inc" ] || continue
+          [ -e "$(dirname "$h")/$inc" ] || \
+            cp -a "/usr/local/cuda/include/$inc" "$(dirname "$h")/"
+        done
+      done
+      # A sample that has the build machine's compiler path compiled
+      # in runs nvcc at run time (e.g. tileMatmulAutotuner). It cannot
+      # work from this runtime-only snap: leave the binary out, so
+      # consumers see it as "not built" instead of a failure.
+      find "$tree" -type f -perm -100 | while read -r f; do
+        if grep -q -a '/usr/local/cuda/bin/nvcc' "$f"; then
+          echo "not shipped (needs the CUDA toolkit at run time): $f"
+          rm -f "$f"
+        fi
+      done
       # Build intermediates are dead weight in the shipped tree.
       find "$tree" \( -name '*.o' -o -name '*.o.d' -o -name '*.d' \) \
         -type f -delete
@@ -116,9 +144,11 @@ parts:
       '*.sh': bin/
 
   runpath:
-    # Give every sample binary a RUNPATH so it resolves the CUDA
-    # toolkit runtime with no LD_LIBRARY_PATH anywhere - run app,
-    # checkbox job, or a user's plain shell all behave the same.
+    # Give every sample binary (our own build) a RUNPATH to the CUDA
+    # toolkit runtime for its direct dependencies. The supported way
+    # to run a sample is the run app: the NVIDIA libraries are shipped
+    # unmodified, and the app's wrapper puts their directories on
+    # LD_LIBRARY_PATH for the loads they do themselves.
     # Search order per binary:
     #   1. $ORIGIN-relative path to $SNAP/cuda-runtime/lib - the
     #      cuda-runtime-libs content mount, used inside the snap
@@ -156,7 +186,7 @@ apps:
       - opengl
       - hardware-observe
       - graphics-core22
-      - shm-memmap
+      - private-shm
       # Driver 595-era libcuda (e.g. GB300) listens on a local unix
       # socket during CUDA init; without network-bind that listen()
       # fails and init aborts with cudaErrorOperatingSystem (304).
@@ -180,6 +210,9 @@ plugs:
   graphics-core22:
     interface: content
     target: $SNAP/graphics
-  shm-memmap:
-    interface: system-files
-    write: [/dev/shm/memmap_ipc_shm]
+  # The IPC samples create POSIX shared memory under names that end
+  # in their process ID; a private /dev/shm allows any name and
+  # needs no manual connection.
+  private-shm:
+    interface: shared-memory
+    private: true

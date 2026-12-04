@@ -1,8 +1,8 @@
 #!/bin/sh
-# Make the CUDA driver libraries visible to the sample binaries.
-# The toolkit runtime needs no setup here: the binaries carry a
-# RUNPATH to $SNAP/cuda-runtime/lib (the cuda-runtime-libs content
-# mount) with the provider's /snap path as fallback.
+# Make the CUDA toolkit and driver libraries visible to the sample
+# binaries. The binaries carry a RUNPATH to $SNAP/cuda-runtime/lib
+# (the cuda-runtime-libs content mount) for their direct needs; the
+# path set here serves the loads the NVIDIA libraries do themselves.
 # Driver libraries, in preference order:
 # - a graphics content snap (Ubuntu Core Jetson): its own wrapper
 #   knows best - defer to it completely
@@ -10,6 +10,14 @@
 #   target fleet's kernel driver build)
 # - /var/lib/snapd/lib/gl: host driver exposed by snapd's opengl
 #   interface on platforms where that works
+# The toolkit libraries load their siblings themselves (libcublas ->
+# libcublasLt, libnvrtc -> libnvrtc-builtins) and ship without a
+# RUNPATH; they are not modified, so their directory goes on the
+# path first, before any driver source below takes over.
+if [ -d "$SNAP/cuda-runtime/lib" ]; then
+    LD_LIBRARY_PATH="$SNAP/cuda-runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+fi
 if [ -x "$SNAP/graphics/bin/graphics-core22-provider-wrapper" ]; then
     exec "$SNAP/graphics/bin/graphics-core22-provider-wrapper" "$@"
 fi
