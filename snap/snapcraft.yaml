@@ -119,10 +119,12 @@ parts:
       [ -d Samples ] || sub=cpp
       cp -a "$sub" Common "$CRAFT_PART_INSTALL/cuda-samples/"
       if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
-      # NVIDIA's run settings for each sample (arguments, skips);
-      # the checkbox cuda suite reads them.
+      # NVIDIA's run settings for each sample (arguments, skips), in
+      # the form that the run app reads.
       if [ -f test_args.json ]; then
         cp test_args.json "$CRAFT_PART_INSTALL/cuda-samples/"
+        python3 "$CRAFT_PROJECT_DIR/scripts/test-runs.py" test_args.json \
+          "$CRAFT_PART_INSTALL/cuda-samples/test-runs.txt"
       fi
       if [ -d build ]; then
         cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
