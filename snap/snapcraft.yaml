@@ -41,14 +41,12 @@ parts:
     # libgomp, which the base snap does not carry.
     stage-packages:
       - libgomp1
-      # Runtime side of the graphics build packages above. The -dev
-      # names are the same on every Ubuntu series; they pull the
-      # runtime libraries, whose names differ between series.
-      - freeglut3-dev
-      - libglu1-mesa-dev
-      - libglfw3-dev
-      - libvulkan-dev
-      - libegl-dev
+      # The window toolkit libraries that the graphics samples link.
+      # The GL, EGL and Vulkan loaders and Mesa are NOT shipped here:
+      # they come from the Mesa content snap (see the gpu part).
+      - ${GLUT_PKG}
+      - libglu1-mesa
+      - libglfw3
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -194,7 +192,23 @@ parts:
     organize:
       '*.sh': bin/
 
+  gpu:
+    # Graphics libraries come from the Mesa content snap of the base
+    # (${GPU_PROVIDER}, content interface ${GPU_PLUG}), as the snap
+    # graphics guide says. Its cleanup script removes the copies that
+    # the stage packages pull in as dependencies.
+    after: [samples, runner]
+    source: https://github.com/canonical/gpu-snap.git
+    plugin: dump
+    stage: [-*]
+    override-prime: |
+      craftctl default
+      "${CRAFT_PART_SRC}/bin/${GPU_PLUG}-cleanup" ${GPU_PROVIDER}
+
   runpath:
+    # (after gpu: its cleanup deletes empty directories, and this
+    # part makes the cuda-runtime mount point)
+    after: [gpu]
     # Give every sample binary (our own build) a RUNPATH to the CUDA
     # toolkit runtime for its direct dependencies. The supported way
     # to run a sample is the run app: the NVIDIA libraries are shipped
@@ -239,7 +253,7 @@ apps:
       - wayland
       - x11
       - hardware-observe
-      - graphics-core22
+      - ${GPU_PLUG}
       - private-shm
       # Driver 595-era libcuda (e.g. GB300) listens on a local unix
       # socket during CUDA init; without network-bind that listen()
@@ -261,9 +275,12 @@ plugs:
     # No default-provider on purpose: snapcraft would try to install
     # it from the store into the build container (it is not in the
     # store), and installs here are --dangerous + manual connect.
-  graphics-core22:
+  # Mesa and the GL/EGL/Vulkan loaders (only the graphics samples
+  # need it; a headless device can leave it unconnected).
+  ${GPU_PLUG}:
     interface: content
-    target: $SNAP/graphics
+    target: $SNAP/gpu
+    default-provider: ${GPU_PROVIDER}
   # The IPC samples create POSIX shared memory under names that end
   # in their process ID; a private /dev/shm allows any name and
   # needs no manual connection.

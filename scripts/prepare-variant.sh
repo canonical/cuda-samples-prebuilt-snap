@@ -25,16 +25,27 @@ if [ "${DRIVER_METHOD:-}" = tar-extract ]; then
   DRIVER_VER=$(basename "$FIRST_PKG" .tgz); DRIVER_VER=${DRIVER_VER##*-}
 fi
 PROVIDER_VERSION=$(printf '%s-%s' "$CUDA_VERSION" "$DRIVER_VER" | cut -c1-32)
-export SNAP_BASE PROVIDER_VERSION
+# The Mesa content snap of the base and the GLUT runtime package
+# have a different name on each Ubuntu series.
+case "$SNAP_BASE" in
+  core22) GPU_PLUG=graphics-core22 GPU_PROVIDER=mesa-core22
+          GLUT_PKG=freeglut3 ;;
+  *)      GPU_PLUG="gpu-${SNAP_BASE#core}04"
+          GPU_PROVIDER="mesa-${SNAP_BASE#core}04"
+          GLUT_PKG=libglut3.12 ;;
+esac
+export SNAP_BASE PROVIDER_VERSION GPU_PLUG GPU_PROVIDER GLUT_PKG
+VARS='SNAP_BASE|PROVIDER_VERSION|GPU_PLUG|GPU_PROVIDER|GLUT_PKG'
 
 generate() {
   out="$1"
   template="$2"
   rm -rf "$out"
   mkdir -p "$out/snap" "$out/scripts"
-  envsubst '${SNAP_BASE} ${PROVIDER_VERSION}' \
+  # shellcheck disable=SC2016
+  envsubst "$(echo "$VARS" | sed 's/[A-Z_]*/${&}/g; s/|/ /g')" \
     < "$template" > "$out/snap/snapcraft.yaml"
-  if grep -qE '\$\{(SNAP_BASE|PROVIDER_VERSION)\}' "$out/snap/snapcraft.yaml"; then
+  if grep -qE "\\\$\{($VARS)\}" "$out/snap/snapcraft.yaml"; then
     echo "unsubstituted placeholder left in $out/snap/snapcraft.yaml" >&2
     exit 1
   fi
