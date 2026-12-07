@@ -208,7 +208,6 @@ parts:
   runpath:
     # (after gpu: its cleanup deletes empty directories, and this
     # part makes the cuda-runtime mount point)
-    after: [gpu]
     # Give every sample binary (our own build) a RUNPATH to the CUDA
     # toolkit runtime for its direct dependencies. The supported way
     # to run a sample is the run app: the NVIDIA libraries are shipped
@@ -227,7 +226,7 @@ parts:
     # kernel driver (host ldconfig, graphics content snap, or the
     # provider's driver/ dir via the run app's wrapper).
     plugin: nil
-    after: [samples, runner]
+    after: [samples, runner, gpu]
     build-packages: [patchelf]
     override-prime: |
       craftctl default
