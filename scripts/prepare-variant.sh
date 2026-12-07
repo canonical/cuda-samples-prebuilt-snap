@@ -40,6 +40,7 @@ generate() {
   fi
   cp "$CONFIG" "$out/variant.env"
   cp "$ROOT"/scripts/install-*.sh "$out/scripts/"
+  cp "$ROOT/scripts/test-runs.py" "$out/scripts/"
   chmod +x "$out"/scripts/*.sh
 }
 
