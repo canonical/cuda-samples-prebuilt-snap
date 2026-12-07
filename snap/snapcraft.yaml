@@ -83,7 +83,15 @@ parts:
       export PATH="/usr/local/cuda/bin:$PATH"
       if [ -f CMakeLists.txt ]; then
         # cmake era (>= v13.0)
-        cmake -B build -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS:-native}" .
+        # Keep the configure output: it says why a sample is not
+        # built ("OpenGL not found - will not build sample 'nbody'").
+        if ! cmake -B build \
+             -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS:-native}" . \
+             > cmake-configure.log 2>&1; then
+          cat cmake-configure.log
+          exit 1
+        fi
+        cat cmake-configure.log
         make -C build -k -j"$(nproc)" || true
       else
         # Makefile era (<= v12.5); empty SMS = the Makefile's defaults
@@ -102,6 +110,23 @@ parts:
       # time; ship each file once. Keep a bin/ file only when it
       # exists nowhere else (helper .so libraries some samples load).
       tree="$CRAFT_PART_INSTALL/cuda-samples"
+      # One line for each sample that is not built, with the reason.
+      # Consumers (the checkbox cuda suite) show it as the skip reason.
+      reasons="$tree/not-built-reasons.txt"
+      : > "$reasons"
+      if [ -f cmake-configure.log ]; then
+        grep -iE "will not build|skipping the build|is Windows-only" \
+          cmake-configure.log | sed 's/^-- //' | sort -u >> "$reasons"
+      fi
+      # The build system prints nothing for the Tegra-only samples
+      # when the platform is not a Jetson.
+      if [ "${TOOLKIT_SETUP:-}" != jetson ] \
+         && [ -d "$tree/$sub/8_Platform_Specific/Tegra" ]; then
+        for d in "$tree/$sub/8_Platform_Specific/Tegra"/*/; do
+          echo "Sample '$(basename "$d")' is for Tegra (Jetson) platforms" \
+            "only - not built for this platform" >> "$reasons"
+        done
+      fi
       if [ -d "$tree/bin" ]; then
         find "$tree/bin" -type f | while read -r f; do
           name=$(basename "$f")
@@ -130,6 +155,9 @@ parts:
       find "$tree" -type f -perm -100 | while read -r f; do
         if grep -q -a '/usr/local/cuda/bin/nvcc' "$f"; then
           echo "not shipped (needs the CUDA toolkit at run time): $f"
+          echo "Sample '$(basename "$f")' is left out of this snap:" \
+            "it needs the CUDA toolkit (nvcc) installed at run time" \
+            >> "$reasons"
           rm -f "$f"
         fi
       done
