@@ -18,6 +18,12 @@ if [ -d "$SNAP/cuda-runtime/lib" ]; then
     LD_LIBRARY_PATH="$SNAP/cuda-runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export LD_LIBRARY_PATH
 fi
+# snapd's opengl interface gives the host NVIDIA EGL description
+# file in this directory, but the EGL loader (libglvnd) does not look
+# there by itself. Without it the EGL samples get no NVIDIA EGL.
+if [ -d /var/lib/snapd/lib/glvnd/egl_vendor.d ]; then
+    export __EGL_VENDOR_LIBRARY_DIRS=/var/lib/snapd/lib/glvnd/egl_vendor.d
+fi
 if [ -x "$SNAP/graphics/bin/graphics-core22-provider-wrapper" ]; then
     exec "$SNAP/graphics/bin/graphics-core22-provider-wrapper" "$@"
 fi

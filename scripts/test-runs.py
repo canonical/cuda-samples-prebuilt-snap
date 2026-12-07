@@ -6,8 +6,9 @@ Usage: test-runs.py <test_args.json> <test-runs.txt>
 One line for each run of a sample: "<sample><TAB><arguments>". A
 sample that NVIDIA's runner (run_tests.py) does not run, or that it
 starts through a launcher that the snap does not have, gets one line
-"<sample><TAB>!skip <reason>". Samples without an entry get no line.
-min_gpus is not used: such a sample waives itself on one GPU.
+"<sample><TAB>!skip <reason>". A sample that needs more than one GPU
+also gets a line "<sample><TAB>!gpus <number>". Samples without an
+entry get no line.
 """
 import json
 import sys
@@ -17,6 +18,8 @@ def lines(config):
     for name, entry in sorted(config.items()):
         if not isinstance(entry, dict) or "python" in entry:
             continue
+        if entry.get("min_gpus", 1) > 1:
+            yield name, "!gpus {}".format(entry["min_gpus"])
         if entry.get("skip"):
             yield name, "!skip NVIDIA does not run it in its own tests"
         elif entry.get("launcher"):

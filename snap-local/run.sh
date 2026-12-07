@@ -44,6 +44,12 @@ if [ "$#" -eq 0 ] && grep -q "^$name$tab!skip " "$runs" 2>/dev/null; then
     echo "(give arguments to run it in your own way)"
     exit 2
 fi
+need=$(grep "^$name$tab!gpus " "$runs" 2>/dev/null | cut -d' ' -f2)
+have=$(find /dev -maxdepth 1 -name 'nvidia[0-9]*' | wc -l)
+if [ "$#" -eq 0 ] && [ -n "$need" ] && [ "$have" -lt "$need" ]; then
+    echo "$name is waived: it needs $need GPUs, this device has $have"
+    exit 2
+fi
 sbx=$(mktemp -d "${SNAP_USER_COMMON:-/tmp}/cuda-sample-XXXXXX")
 trap 'rm -rf "$sbx"' EXIT INT TERM
 mkdir -p "$sbx/$sub/$cat"
@@ -65,7 +71,10 @@ if [ "$bind" != "$root/$sub/$cat/$name" ]; then
 fi
 cd "$sbx/$sub/$cat/$name"
 if [ "$#" -eq 0 ] && grep -q "^$name$tab" "$runs" 2>/dev/null; then
-    grep "^$name$tab" "$runs" | cut -f2- > "$sbx/runs"
+    grep "^$name$tab" "$runs" | grep -v "^$name$tab!" | cut -f2- \
+        > "$sbx/runs"
+    # A sample with a !gpus line only still gets its one plain run.
+    [ -s "$sbx/runs" ] || echo > "$sbx/runs"
     while IFS= read -r run_args <&3; do
         echo "** $name $run_args"
         # The arguments of test_args.json have no spaces.
