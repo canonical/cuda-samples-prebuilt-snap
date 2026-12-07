@@ -204,6 +204,9 @@ parts:
     override-prime: |
       craftctl default
       "${CRAFT_PART_SRC}/bin/${GPU_PLUG}-cleanup" ${GPU_PROVIDER}
+      # LLVM and Z3 come in only as dependencies of the Mesa copy
+      # that the cleanup removed; its list does not name them.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libLLVM* "$CRAFT_PRIME"/usr/lib/*/libz3.so*
 
   runpath:
     # (after gpu: its cleanup deletes empty directories, and this
