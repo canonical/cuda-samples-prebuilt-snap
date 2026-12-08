@@ -36,6 +36,21 @@ if [ -z "$bin" ]; then
     echo "No built binary for $cat/$name" >&2
     exit 1
 fi
+# A graphics sample needs the Mesa content snap (the GL, EGL and
+# Vulkan loaders are not in this snap). Say so, instead of the bare
+# "error while loading shared libraries" of the loader.
+if ! ls "$SNAP"/gpu/bin/*-provider-wrapper >/dev/null 2>&1 \
+   && grep -q -a -E 'lib(GL|GLX|EGL|OpenGL|vulkan)\.so' "$bin"; then
+    meta="$SNAP/meta/snap.yaml"
+    provider=$(sed -n 's/^ *default-provider: *//p' "$meta" | head -1)
+    plug=$(grep -B3 "default-provider: *$provider" "$meta" \
+        | sed -n 's/^  \([a-z0-9-]*\):$/\1/p' | tail -1)
+    echo "$name needs graphics libraries, and the $provider snap is not" >&2
+    echo "connected to this snap. Install and connect it:" >&2
+    echo "  sudo snap install $provider" >&2
+    echo "  sudo snap connect $SNAP_INSTANCE_NAME:$plug $provider" >&2
+    exit 1
+fi
 runs="$root/test-runs.txt"
 tab=$(printf '\t')
 if [ "$#" -eq 0 ] && grep -q "^$name$tab!skip " "$runs" 2>/dev/null; then
