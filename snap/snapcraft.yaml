@@ -29,10 +29,24 @@ parts:
       - git
       - cmake
       - build-essential
+      # The OpenGL, EGL and Vulkan samples: without these the build
+      # system leaves them out ("OpenGL not found - will not build").
+      - freeglut3-dev
+      - libglu1-mesa-dev
+      - libglfw3-dev
+      - libvulkan-dev
+      - libegl-dev
+      - libx11-dev
     # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
     # libgomp, which the base snap does not carry.
     stage-packages:
       - libgomp1
+      # The window toolkit libraries that the graphics samples link.
+      # The GL, EGL and Vulkan loaders and Mesa are NOT shipped here:
+      # they come from the Mesa content snap (see the gpu part).
+      - ${GLUT_PKG}
+      - libglu1-mesa
+      - libglfw3
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -103,6 +117,23 @@ parts:
       [ -d Samples ] || sub=cpp
       cp -a "$sub" Common "$CRAFT_PART_INSTALL/cuda-samples/"
       if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
+      # NVIDIA's run settings for each sample (arguments, skips), in
+      # the form that the run app reads.
+      # cuda-samples older than v13.0 has no test_args.json. The
+      # arguments are options of the sample programs, and those are
+      # older than the file: use NVIDIA's first version of it. (All
+      # graphics samples of v12.5 pass with it on a Jetson AGX Orin.)
+      args_from=$(git describe --tags --always)
+      if [ ! -f test_args.json ]; then
+        args_from=v13.0
+        git fetch -q --depth 1 origin tag "$args_from"
+        git show "$args_from:test_args.json" > test_args.json
+      fi
+      cp test_args.json "$CRAFT_PART_INSTALL/cuda-samples/"
+      python3 "$CRAFT_PROJECT_DIR/scripts/test-runs.py" test_args.json \
+        "$CRAFT_PART_INSTALL/cuda-samples/test-runs.txt"
+      sed -i "1i # From test_args.json of cuda-samples $args_from" \
+        "$CRAFT_PART_INSTALL/cuda-samples/test-runs.txt"
       if [ -d build ]; then
         cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
       fi
@@ -171,7 +202,25 @@ parts:
     organize:
       '*.sh': bin/
 
+  gpu:
+    # Graphics libraries come from the Mesa content snap of the base
+    # (${GPU_PROVIDER}, content interface ${GPU_PLUG}), as the snap
+    # graphics guide says. Its cleanup script removes the copies that
+    # the stage packages pull in as dependencies.
+    after: [samples, runner]
+    source: https://github.com/canonical/gpu-snap.git
+    plugin: dump
+    stage: [-*]
+    override-prime: |
+      craftctl default
+      "${CRAFT_PART_SRC}/bin/${GPU_PLUG}-cleanup" ${GPU_PROVIDER}
+      # LLVM and Z3 come in only as dependencies of the Mesa copy
+      # that the cleanup removed; its list does not name them.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libLLVM* "$CRAFT_PRIME"/usr/lib/*/libz3.so*
+
   runpath:
+    # (after gpu: its cleanup deletes empty directories, and this
+    # part makes the cuda-runtime mount point)
     # Give every sample binary (our own build) a RUNPATH to the CUDA
     # toolkit runtime for its direct dependencies. The supported way
     # to run a sample is the run app: the NVIDIA libraries are shipped
@@ -190,7 +239,7 @@ parts:
     # kernel driver (host ldconfig, graphics content snap, or the
     # provider's driver/ dir via the run app's wrapper).
     plugin: nil
-    after: [samples, runner]
+    after: [samples, runner, gpu]
     build-packages: [patchelf]
     override-prime: |
       craftctl default
@@ -212,8 +261,11 @@ apps:
     command-chain: [bin/setup-libs.sh]
     plugs:
       - opengl
+      # The graphics samples open a window on the user's display.
+      - wayland
+      - x11
       - hardware-observe
-      - graphics-core22
+      - ${GPU_PLUG}
       - private-shm
       # Driver 595-era libcuda (e.g. GB300) listens on a local unix
       # socket during CUDA init; without network-bind that listen()
@@ -235,9 +287,12 @@ plugs:
     # No default-provider on purpose: snapcraft would try to install
     # it from the store into the build container (it is not in the
     # store), and installs here are --dangerous + manual connect.
-  graphics-core22:
+  # Mesa and the GL/EGL/Vulkan loaders (only the graphics samples
+  # need it; a headless device can leave it unconnected).
+  ${GPU_PLUG}:
     interface: content
-    target: $SNAP/graphics
+    target: $SNAP/gpu
+    default-provider: ${GPU_PROVIDER}
   # The IPC samples create POSIX shared memory under names that end
   # in their process ID; a private /dev/shm allows any name and
   # needs no manual connection.
