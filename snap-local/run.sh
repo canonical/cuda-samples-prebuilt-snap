@@ -60,7 +60,10 @@ if [ "$#" -eq 0 ] && grep -q "^$name$tab!skip " "$runs" 2>/dev/null; then
     exit 2
 fi
 need=$(grep "^$name$tab!gpus " "$runs" 2>/dev/null | cut -d' ' -f2)
-have=$(find /dev -maxdepth 1 -name 'nvidia[0-9]*' | wc -l)
+have=0
+for node in /dev/nvidia[0-9]*; do
+    [ -e "$node" ] && have=$((have + 1))
+done
 if [ "$#" -eq 0 ] && [ -n "$need" ] && [ "$have" -lt "$need" ]; then
     echo "$name is waived: it needs $need GPUs, this device has $have"
     exit 2
