@@ -259,16 +259,29 @@ parts:
           "$bin" || echo "patchelf skipped: $bin" >&2
       done
 
-# Open MPI looks for its plugins, help texts and settings at the
-# paths of its Ubuntu package. Give it those paths, as the package
-# does on a normal system; no environment variable is necessary.
+# Open MPI looks for its plugins, help texts, settings and helper
+# programs at the paths of its Ubuntu packages. Give it those paths,
+# as the packages do on a normal system; no environment variable is
+# necessary. Open MPI 4.1 (Ubuntu 22.04, 24.04) and 5 (26.04) have
+# different helpers; a link to a file that a series does not have is
+# harmless.
 layout:
   /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi:
-    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3
   /usr/share/openmpi:
-    bind: $SNAP/usr/share/openmpi
+    symlink: $SNAP/usr/share/openmpi
   /etc/openmpi:
-    bind: $SNAP/etc/openmpi
+    symlink: $SNAP/etc/openmpi
+  /usr/bin/orted:
+    symlink: $SNAP/usr/bin/orted
+  /usr/bin/prted:
+    symlink: $SNAP/usr/bin/prted
+  /usr/bin/prte:
+    symlink: $SNAP/usr/bin/prte
 
 apps:
   run:
