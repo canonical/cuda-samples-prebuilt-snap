@@ -105,6 +105,14 @@ commands when a graphics sample needs them. The other samples do not
 need the Mesa snap. On a classic image the NVIDIA graphics driver
 comes from the host, through the `opengl` interface of snapd.
 
+### MPI samples
+
+The snap contains the Open MPI runtime of Ubuntu. Snap layouts give
+Open MPI the system paths of its packages (plugins, help texts,
+settings, helper programs), so no environment variable is necessary.
+`simpleMPI` runs as one process. `cftUnicastPut` needs two NVIDIA GPUs
+and the `mpirun` launcher; the app waives it, with the reason.
+
 No root is needed when the user's session can open the GPU device
 nodes. That is a property of the device image, not of the snap: the
 user needs a seat0 session (for example autologin) and the NVIDIA

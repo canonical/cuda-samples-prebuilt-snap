@@ -37,6 +37,8 @@ parts:
       - libvulkan-dev
       - libegl-dev
       - libx11-dev
+      # The MPI samples.
+      - libopenmpi-dev
     # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
     # libgomp, which the base snap does not carry.
     stage-packages:
@@ -47,6 +49,8 @@ parts:
       - ${GLUT_PKG}
       - libglu1-mesa
       - libglfw3
+      # The Open MPI runtime of the MPI samples.
+      - openmpi-bin
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -217,6 +221,12 @@ parts:
       # LLVM and Z3 come in only as dependencies of the Mesa copy
       # that the cleanup removed; its list does not name them.
       rm -f "$CRAFT_PRIME"/usr/lib/*/libLLVM* "$CRAFT_PRIME"/usr/lib/*/libz3.so*
+      # Open MPI 5 pulls in the AMD ROCm (AMD GPU) plugins of UCX and
+      # UCC and their two large libraries. They have no use here.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libamdhip64.so* \
+        "$CRAFT_PRIME"/usr/lib/*/libamd_comgr.so* \
+        "$CRAFT_PRIME"/usr/lib/*/ucx/*rocm* \
+        "$CRAFT_PRIME"/usr/lib/*/ucc/*rocm*
 
   runpath:
     # (after gpu: its cleanup deletes empty directories, and this
@@ -254,6 +264,30 @@ parts:
           "\$ORIGIN/$rel/lib:/snap/cuda-runtime-libs/current/lib" \
           "$bin" || echo "patchelf skipped: $bin" >&2
       done
+
+# Open MPI looks for its plugins, help texts, settings and helper
+# programs at the paths of its Ubuntu packages. Give it those paths,
+# as the packages do on a normal system; no environment variable is
+# necessary. Open MPI 4.1 (Ubuntu 22.04, 24.04) and 5 (26.04) have
+# different helpers; a link to a file that a series does not have is
+# harmless.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3
+  /usr/share/openmpi:
+    symlink: $SNAP/usr/share/openmpi
+  /etc/openmpi:
+    symlink: $SNAP/etc/openmpi
+  /usr/bin/orted:
+    symlink: $SNAP/usr/bin/orted
+  /usr/bin/prted:
+    symlink: $SNAP/usr/bin/prted
+  /usr/bin/prte:
+    symlink: $SNAP/usr/bin/prte
 
 apps:
   run:
