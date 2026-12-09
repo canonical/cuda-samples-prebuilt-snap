@@ -37,6 +37,8 @@ parts:
       - libvulkan-dev
       - libegl-dev
       - libx11-dev
+      # The MPI samples.
+      - libopenmpi-dev
     # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
     # libgomp, which the base snap does not carry.
     stage-packages:
@@ -47,6 +49,8 @@ parts:
       - ${GLUT_PKG}
       - libglu1-mesa
       - libglfw3
+      # The Open MPI runtime of the MPI samples.
+      - openmpi-bin
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -254,6 +258,17 @@ parts:
           "\$ORIGIN/$rel/lib:/snap/cuda-runtime-libs/current/lib" \
           "$bin" || echo "patchelf skipped: $bin" >&2
       done
+
+# Open MPI looks for its plugins, help texts and settings at the
+# paths of its Ubuntu package. Give it those paths, as the package
+# does on a normal system; no environment variable is necessary.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi
+  /usr/share/openmpi:
+    bind: $SNAP/usr/share/openmpi
+  /etc/openmpi:
+    bind: $SNAP/etc/openmpi
 
 apps:
   run:

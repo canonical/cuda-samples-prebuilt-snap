@@ -53,19 +53,20 @@ if ! ls "$SNAP"/gpu/bin/*-provider-wrapper >/dev/null 2>&1 \
 fi
 runs="$root/test-runs.txt"
 tab=$(printf '\t')
-if [ "$#" -eq 0 ] && grep -q "^$name$tab!skip " "$runs" 2>/dev/null; then
-    # Exit code 2 is the "waived" code of cuda-samples.
-    echo "$name is waived: $(grep "^$name$tab!skip " "$runs" | cut -d' ' -f2-)"
-    echo "(give arguments to run it in your own way)"
-    exit 2
-fi
 need=$(grep "^$name$tab!gpus " "$runs" 2>/dev/null | cut -d' ' -f2)
 have=0
 for node in /dev/nvidia[0-9]*; do
     [ -e "$node" ] && have=$((have + 1))
 done
 if [ "$#" -eq 0 ] && [ -n "$need" ] && [ "$have" -lt "$need" ]; then
-    echo "$name is waived: it needs $need GPUs, this device has $have"
+    echo "$name is waived (not run): this sample needs $need NVIDIA GPUs" \
+        "and this device has $have"
+    exit 2
+fi
+if [ "$#" -eq 0 ] && grep -q "^$name$tab!skip " "$runs" 2>/dev/null; then
+    # Exit code 2 is the "waived" code of cuda-samples.
+    echo "$name is waived: $(grep "^$name$tab!skip " "$runs" | cut -d' ' -f2-)"
+    echo "(give arguments to run it in your own way)"
     exit 2
 fi
 sbx=$(mktemp -d "${SNAP_USER_COMMON:-/tmp}/cuda-sample-XXXXXX")
