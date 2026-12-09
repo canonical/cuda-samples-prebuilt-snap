@@ -221,6 +221,12 @@ parts:
       # LLVM and Z3 come in only as dependencies of the Mesa copy
       # that the cleanup removed; its list does not name them.
       rm -f "$CRAFT_PRIME"/usr/lib/*/libLLVM* "$CRAFT_PRIME"/usr/lib/*/libz3.so*
+      # Open MPI 5 pulls in the AMD ROCm (AMD GPU) plugins of UCX and
+      # UCC and their two large libraries. They have no use here.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libamdhip64.so* \
+        "$CRAFT_PRIME"/usr/lib/*/libamd_comgr.so* \
+        "$CRAFT_PRIME"/usr/lib/*/ucx/*rocm* \
+        "$CRAFT_PRIME"/usr/lib/*/ucc/*rocm*
 
   runpath:
     # (after gpu: its cleanup deletes empty directories, and this
