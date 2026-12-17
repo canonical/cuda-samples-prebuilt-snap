@@ -12,6 +12,13 @@ apt)
     # shellcheck disable=SC2086
     apt-get install -y -qq $DRIVER_PKG
     ;;
+tar-extract)
+    # DRIVER_PKG = a tarball of the fleet's exact driver userspace libs
+    # (e.g. an iot-kernel nvidia-*-user component's lib dir), staged by
+    # prepare-variant.sh next to variant.env.
+    mkdir -p /usr/lib/x86_64-linux-gnu
+    tar xzf "$CRAFT_PROJECT_DIR/$DRIVER_PKG" -C /usr/lib/x86_64-linux-gnu
+    ;;
 l4t-extract)
     # Extract without maintainer scripts (they probe Tegra hardware
     # a build container does not expose). nvidia-l4t-cuda ships
