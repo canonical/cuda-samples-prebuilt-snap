@@ -52,6 +52,72 @@ pairing in the artifact name without opening the file.
 values are simply confirmed against the host). See `SNAP-README.md`
 for the on-device path.
 
+## Install and run a sample
+
+Install the two snaps of one build and connect them (the snaps are
+not in the store, so the installs are `--dangerous` and the
+connections are manual):
+
+```
+sudo snap install --dangerous ./cuda-runtime-libs_*.snap
+sudo snap install --dangerous ./cuda-samples-prebuilt_*.snap
+sudo snap connect cuda-samples-prebuilt:cuda-runtime cuda-runtime-libs:cuda-runtime-libs
+sudo snap connect cuda-samples-prebuilt:hardware-observe
+```
+
+Run a sample as a normal user, with no environment setup:
+
+```
+cuda-samples-prebuilt.run 1_Utilities deviceQuery
+```
+
+The form is `cuda-samples-prebuilt.run <category> <sample> [args]`,
+with the category and sample names of the cuda-samples tree. This app
+is the supported way to run a sample: the NVIDIA libraries are shipped
+unmodified, and only the app puts them on the library path. Checkbox
+runs the samples through the same app.
+
+Without `[args]` the app runs a sample as NVIDIA's own test runner
+(`run_tests.py` with `test_args.json`) runs it:
+
+- once for each run that `test_args.json` has for the sample, with the
+  arguments of that run. With these arguments a graphics sample
+  compares its result with a reference file and stops, so it also
+  runs on an image with no display;
+- a sample that NVIDIA does not run in its own tests, or that needs
+  more GPUs than the device has, stops with exit code 2 (the "waived"
+  code of cuda-samples) and a message.
+
+With `[args]` the app runs the sample once, with your arguments. The
+build writes the runs to `cuda-samples/test-runs.txt` in the snap.
+cuda-samples older than v13.0 has no `test_args.json`; the build then
+uses NVIDIA's v13.0 file.
+
+### Graphics samples
+
+The snap contains only the samples and the libraries that they link
+(GLUT, GLU, GLFW, OpenMP). The OpenGL, EGL and Vulkan loaders and
+Mesa come from the Mesa content snap of the base (`mesa-core22`,
+`mesa-2404` or `mesa-2604`). snapd installs and connects it when you
+install the samples snap, if the device can get to the snap store.
+If not, install and connect it yourself; the app prints the two
+commands when a graphics sample needs them. The other samples do not
+need the Mesa snap. On a classic image the NVIDIA graphics driver
+comes from the host, through the `opengl` interface of snapd.
+
+### MPI samples
+
+The snap contains the Open MPI runtime of Ubuntu. Snap layouts give
+Open MPI the system paths of its packages (plugins, help texts,
+settings, helper programs), so no environment variable is necessary.
+`simpleMPI` runs as one process. `cftUnicastPut` needs two NVIDIA GPUs
+and the `mpirun` launcher; the app waives it, with the reason.
+
+No root is needed when the user's session can open the GPU device
+nodes. That is a property of the device image, not of the snap: the
+user needs a seat0 session (for example autologin) and the NVIDIA
+device nodes need the `uaccess` udev tag.
+
 ## License
 
 The recipe, scripts and docs in this repository are BSD-3-Clause

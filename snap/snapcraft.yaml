@@ -29,6 +29,28 @@ parts:
       - git
       - cmake
       - build-essential
+      # The OpenGL, EGL and Vulkan samples: without these the build
+      # system leaves them out ("OpenGL not found - will not build").
+      - freeglut3-dev
+      - libglu1-mesa-dev
+      - libglfw3-dev
+      - libvulkan-dev
+      - libegl-dev
+      - libx11-dev
+      # The MPI samples.
+      - libopenmpi-dev
+    # The OpenMP samples (cudaOpenMP, UnifiedMemoryStreams) link
+    # libgomp, which the base snap does not carry.
+    stage-packages:
+      - libgomp1
+      # The window toolkit libraries that the graphics samples link.
+      # The GL, EGL and Vulkan loaders and Mesa are NOT shipped here:
+      # they come from the Mesa content snap (see the gpu part).
+      - ${GLUT_PKG}
+      - libglu1-mesa
+      - libglfw3
+      # The Open MPI runtime of the MPI samples.
+      - openmpi-bin
     override-pull: |
       set -e
       # Platform values come from variant.env (written by
@@ -79,15 +101,43 @@ parts:
       export PATH="/usr/local/cuda/bin:$PATH"
       if [ -f CMakeLists.txt ]; then
         # cmake era (>= v13.0)
-        cmake -B build -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS:-native}" .
+        # Keep the configure output: it says why a sample is not
+        # built ("OpenGL not found - will not build sample 'nbody'").
+        if ! cmake -B build \
+             -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS:-native}" . \
+             > cmake-configure.log 2>&1; then
+          cat cmake-configure.log
+          exit 1
+        fi
+        cat cmake-configure.log
         make -C build -k -j"$(nproc)" || true
       else
         # Makefile era (<= v12.5); empty SMS = the Makefile's defaults
         make -k -j"$(nproc)" ${CUDA_ARCHS:+SMS="$CUDA_ARCHS"} || true
       fi
       mkdir -p "$CRAFT_PART_INSTALL/cuda-samples"
-      cp -a Samples Common "$CRAFT_PART_INSTALL/cuda-samples/"
+      # cuda-samples >= v13.4 keeps the samples in cpp/.
+      sub=Samples
+      [ -d Samples ] || sub=cpp
+      cp -a "$sub" Common "$CRAFT_PART_INSTALL/cuda-samples/"
       if [ -d bin ]; then cp -a bin "$CRAFT_PART_INSTALL/cuda-samples/"; fi
+      # NVIDIA's run settings for each sample (arguments, skips), in
+      # the form that the run app reads.
+      # cuda-samples older than v13.0 has no test_args.json. The
+      # arguments are options of the sample programs, and those are
+      # older than the file: use NVIDIA's first version of it. (All
+      # graphics samples of v12.5 pass with it on a Jetson AGX Orin.)
+      args_from=$(git describe --tags --always)
+      if [ ! -f test_args.json ]; then
+        args_from=v13.0
+        git fetch -q --depth 1 origin tag "$args_from"
+        git show "$args_from:test_args.json" > test_args.json
+      fi
+      cp test_args.json "$CRAFT_PART_INSTALL/cuda-samples/"
+      python3 "$CRAFT_PROJECT_DIR/scripts/test-runs.py" test_args.json \
+        "$CRAFT_PART_INSTALL/cuda-samples/test-runs.txt"
+      sed -i "1i # From test_args.json of cuda-samples $args_from" \
+        "$CRAFT_PART_INSTALL/cuda-samples/test-runs.txt"
       if [ -d build ]; then
         cp -a build "$CRAFT_PART_INSTALL/cuda-samples/"
       fi
@@ -95,16 +145,57 @@ parts:
       # time; ship each file once. Keep a bin/ file only when it
       # exists nowhere else (helper .so libraries some samples load).
       tree="$CRAFT_PART_INSTALL/cuda-samples"
+      # One line for each sample that is not built, with the reason.
+      # Consumers (the checkbox cuda suite) show it as the skip reason.
+      reasons="$tree/not-built-reasons.txt"
+      : > "$reasons"
+      if [ -f cmake-configure.log ]; then
+        grep -iE "will not build|skipping the build|is Windows-only" \
+          cmake-configure.log | sed 's/^-- //' | sort -u >> "$reasons"
+      fi
+      # The build system prints nothing for the Tegra-only samples
+      # when the platform is not a Jetson.
+      if [ "${TOOLKIT_SETUP:-}" != jetson ] \
+         && [ -d "$tree/$sub/8_Platform_Specific/Tegra" ]; then
+        for d in "$tree/$sub/8_Platform_Specific/Tegra"/*/; do
+          echo "Sample '$(basename "$d")' is for Tegra (Jetson) platforms" \
+            "only - not built for this platform" >> "$reasons"
+        done
+      fi
       if [ -d "$tree/bin" ]; then
         find "$tree/bin" -type f | while read -r f; do
           name=$(basename "$f")
-          if find "$tree/Samples" "$tree/build" -name "$name" -type f \
+          if find "$tree/$sub" "$tree/build" -name "$name" -type f \
                2>/dev/null | grep -q .; then
             rm -f "$f"
           fi
         done
         find "$tree/bin" -type d -empty -delete
       fi
+      # The nvrtc samples compile at run time against the toolkit
+      # headers their build stages beside them. Since CUDA 12.6
+      # cooperative_groups.h includes <nv/target> and <cuda/std/...>,
+      # which the older sample builds do not stage: complete the set.
+      find "$tree" -name cooperative_groups.h -type f | while read -r h; do
+        for inc in nv cuda; do
+          [ -d "/usr/local/cuda/include/$inc" ] || continue
+          [ -e "$(dirname "$h")/$inc" ] || \
+            cp -a "/usr/local/cuda/include/$inc" "$(dirname "$h")/"
+        done
+      done
+      # A sample that has the build machine's compiler path compiled
+      # in runs nvcc at run time (e.g. tileMatmulAutotuner). It cannot
+      # work from this runtime-only snap: leave the binary out, so
+      # consumers see it as "not built" instead of a failure.
+      find "$tree" -type f -perm -100 | while read -r f; do
+        if grep -q -a '/usr/local/cuda/bin/nvcc' "$f"; then
+          echo "not shipped (needs the CUDA toolkit at run time): $f"
+          echo "Sample '$(basename "$f")' is left out of this snap:" \
+            "it needs the CUDA toolkit (nvcc) installed at run time" \
+            >> "$reasons"
+          rm -f "$f"
+        fi
+      done
       # Build intermediates are dead weight in the shipped tree.
       find "$tree" \( -name '*.o' -o -name '*.o.d' -o -name '*.d' \) \
         -type f -delete
@@ -115,10 +206,36 @@ parts:
     organize:
       '*.sh': bin/
 
+  gpu:
+    # Graphics libraries come from the Mesa content snap of the base
+    # (${GPU_PROVIDER}, content interface ${GPU_PLUG}), as the snap
+    # graphics guide says. Its cleanup script removes the copies that
+    # the stage packages pull in as dependencies.
+    after: [samples, runner]
+    source: https://github.com/canonical/gpu-snap.git
+    plugin: dump
+    stage: [-*]
+    override-prime: |
+      craftctl default
+      "${CRAFT_PART_SRC}/bin/${GPU_PLUG}-cleanup" ${GPU_PROVIDER}
+      # LLVM and Z3 come in only as dependencies of the Mesa copy
+      # that the cleanup removed; its list does not name them.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libLLVM* "$CRAFT_PRIME"/usr/lib/*/libz3.so*
+      # Open MPI 5 pulls in the AMD ROCm (AMD GPU) plugins of UCX and
+      # UCC and their two large libraries. They have no use here.
+      rm -f "$CRAFT_PRIME"/usr/lib/*/libamdhip64.so* \
+        "$CRAFT_PRIME"/usr/lib/*/libamd_comgr.so* \
+        "$CRAFT_PRIME"/usr/lib/*/ucx/*rocm* \
+        "$CRAFT_PRIME"/usr/lib/*/ucc/*rocm*
+
   runpath:
-    # Give every sample binary a RUNPATH so it resolves the CUDA
-    # toolkit runtime with no LD_LIBRARY_PATH anywhere - run app,
-    # checkbox job, or a user's plain shell all behave the same.
+    # (after gpu: its cleanup deletes empty directories, and this
+    # part makes the cuda-runtime mount point)
+    # Give every sample binary (our own build) a RUNPATH to the CUDA
+    # toolkit runtime for its direct dependencies. The supported way
+    # to run a sample is the run app: the NVIDIA libraries are shipped
+    # unmodified, and the app's wrapper puts their directories on
+    # LD_LIBRARY_PATH for the loads they do themselves.
     # Search order per binary:
     #   1. $ORIGIN-relative path to $SNAP/cuda-runtime/lib - the
     #      cuda-runtime-libs content mount, used inside the snap
@@ -132,7 +249,7 @@ parts:
     # kernel driver (host ldconfig, graphics content snap, or the
     # provider's driver/ dir via the run app's wrapper).
     plugin: nil
-    after: [samples, runner]
+    after: [samples, runner, gpu]
     build-packages: [patchelf]
     override-prime: |
       craftctl default
@@ -148,15 +265,42 @@ parts:
           "$bin" || echo "patchelf skipped: $bin" >&2
       done
 
+# Open MPI looks for its plugins, help texts, settings and helper
+# programs at the paths of its Ubuntu packages. Give it those paths,
+# as the packages do on a normal system; no environment variable is
+# necessary. Open MPI 4.1 (Ubuntu 22.04, 24.04) and 5 (26.04) have
+# different helpers; a link to a file that a series does not have is
+# harmless.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/openmpi
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pmix2
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3:
+    symlink: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/prrte3
+  /usr/share/openmpi:
+    symlink: $SNAP/usr/share/openmpi
+  /etc/openmpi:
+    symlink: $SNAP/etc/openmpi
+  /usr/bin/orted:
+    symlink: $SNAP/usr/bin/orted
+  /usr/bin/prted:
+    symlink: $SNAP/usr/bin/prted
+  /usr/bin/prte:
+    symlink: $SNAP/usr/bin/prte
+
 apps:
   run:
     command: bin/run.sh
     command-chain: [bin/setup-libs.sh]
     plugs:
       - opengl
+      # The graphics samples open a window on the user's display.
+      - wayland
+      - x11
       - hardware-observe
-      - graphics-core22
-      - shm-memmap
+      - ${GPU_PLUG}
+      - private-shm
       # Driver 595-era libcuda (e.g. GB300) listens on a local unix
       # socket during CUDA init; without network-bind that listen()
       # fails and init aborts with cudaErrorOperatingSystem (304).
@@ -177,9 +321,15 @@ plugs:
     # No default-provider on purpose: snapcraft would try to install
     # it from the store into the build container (it is not in the
     # store), and installs here are --dangerous + manual connect.
-  graphics-core22:
+  # Mesa and the GL/EGL/Vulkan loaders (only the graphics samples
+  # need it; a headless device can leave it unconnected).
+  ${GPU_PLUG}:
     interface: content
-    target: $SNAP/graphics
-  shm-memmap:
-    interface: system-files
-    write: [/dev/shm/memmap_ipc_shm]
+    target: $SNAP/gpu
+    default-provider: ${GPU_PROVIDER}
+  # The IPC samples create POSIX shared memory under names that end
+  # in their process ID; a private /dev/shm allows any name and
+  # needs no manual connection.
+  private-shm:
+    interface: shared-memory
+    private: true
